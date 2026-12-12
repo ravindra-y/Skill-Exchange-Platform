@@ -13,10 +13,11 @@ router.get('/', protect, async (req, res) => {
   try {
     const currentUserId = req.user._id;
 
-    // 1. Get current user's skills
+    // 1. Get current user's skills (skip any orphaned skill references)
     const mySkills = await UserSkill.find({ userId: currentUserId }).populate('skillId', 'name');
-    const myTeachSkills = mySkills.filter(s => s.type === 'teach').map(s => ({ id: s.skillId._id.toString(), name: s.skillId.name }));
-    const myLearnSkills = mySkills.filter(s => s.type === 'learn').map(s => ({ id: s.skillId._id.toString(), name: s.skillId.name }));
+    const validMySkills = mySkills.filter(s => s.skillId);
+    const myTeachSkills = validMySkills.filter(s => s.type === 'teach').map(s => ({ id: s.skillId._id.toString(), name: s.skillId.name }));
+    const myLearnSkills = validMySkills.filter(s => s.type === 'learn').map(s => ({ id: s.skillId._id.toString(), name: s.skillId.name }));
 
     if (myTeachSkills.length === 0 || myLearnSkills.length === 0) {
       return res.json([]); // Need both to compute a match score
@@ -31,9 +32,10 @@ router.get('/', protect, async (req, res) => {
       .populate('userId', 'name username bio avatarUrl')
       .populate('skillId', 'name');
     
-    // Group by user
+    // Group by user (skip orphaned UserSkill docs whose user or skill was deleted)
     const usersMap = {};
     otherUserSkills.forEach(us => {
+      if (!us.userId || !us.skillId) return;
       const uId = us.userId._id.toString();
       if (!usersMap[uId]) {
         usersMap[uId] = {
@@ -91,14 +93,14 @@ router.get('/', protect, async (req, res) => {
         // Check if there's an existing request
         let existingRequest = null;
         const reqDoc = myRequests.find(r => 
-          r.senderId.toString() === uId || r.receiverId.toString() === uId
+          r.senderId?.toString() === uId || r.receiverId?.toString() === uId
         );
 
         if (reqDoc) {
           existingRequest = {
             id: reqDoc._id,
             status: reqDoc.status,
-            direction: reqDoc.senderId.toString() === currentUserId.toString() ? 'sent' : 'received'
+            direction: reqDoc.senderId?.toString() === currentUserId.toString() ? 'sent' : 'received'
           };
         }
 

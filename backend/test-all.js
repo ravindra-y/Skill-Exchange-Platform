@@ -13,6 +13,7 @@ const userRoutes = require('./routes/users');
 const skillRoutes = require('./routes/skills');
 const discoverRoutes = require('./routes/discover');
 const exchangeRoutes = require('./routes/exchange');
+const UserSkill = require('./models/UserSkill');
 
 const API_URL = 'http://localhost:5001/api';
 
@@ -102,6 +103,15 @@ const runTests = async () => {
     } else {
       throw new Error('User B not found in discover or score is 0');
     }
+
+    // 4b. Regression: Discover ignores orphaned UserSkill records (deleted user or skill)
+    await UserSkill.create({ userId: new mongoose.Types.ObjectId(), skillId: nodejs._id, type: 'teach' });
+    await UserSkill.create({ userId: userB._id, skillId: new mongoose.Types.ObjectId(), type: 'learn' });
+    const { data: matchesWithOrphans } = await axiosA.get('/discover');
+    if (!matchesWithOrphans.some(m => m.user._id === userB._id)) {
+      throw new Error('Discover failed to return valid match when orphaned UserSkill docs exist');
+    }
+    console.log('[OK] Discover safely ignores orphaned UserSkill records');
 
     // 5. User A sends request
     const { data: request } = await axiosA.post('/exchange', { receiverId: userB._id });
